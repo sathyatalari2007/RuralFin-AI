@@ -117,7 +117,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             RF
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-[#1B2430] leading-tight truncate">RuralFin Desk</div>
+            <div className="text-sm font-semibold text-[#1B2430] leading-tight truncate">Ruralfin AI</div>
             <div className="text-[10px] uppercase tracking-wider text-[#6B7280] truncate">Cooperative Bank Portal</div>
           </div>
         </div>

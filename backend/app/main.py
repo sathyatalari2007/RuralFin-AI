@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.auth import (
@@ -38,6 +39,7 @@ from app.agents.llm_client import generate_grounded_text, get_llm_status
 from app.config import (
     ALLOWED_UPLOAD_EXTENSIONS,
     APP_NAME,
+    BASE_DIR,
     CATEGORIES,
     CORS_ORIGINS,
     DOCUMENT_TYPES,
@@ -796,11 +798,9 @@ def override_transaction(transaction_id: str, payload: TransactionOverride) -> d
 @protected_api.get("/api/borrowers/{borrower_id}/reconciliation")
 def get_reconciliation(borrower_id: str) -> dict[str, Any]:
     with get_conn() as conn:
-        _get_borrower_or_404(conn, borrower_id)
-        txns = {
-            r["transaction_id"]: r
-            for r in rows_to_dicts(conn.execute("SELECT * FROM transactions WHERE borrower_id = ?", (borrower_id,)).fetchall())
-        }
+        b = _get_borrower_or_404(conn, borrower_id)
+        txn_list = rows_to_dicts(conn.execute("SELECT * FROM transactions WHERE borrower_id = ?", (borrower_id,)).fetchall())
+        txns = {r["transaction_id"]: r for r in txn_list}
         dups = rows_to_dicts(conn.execute("SELECT * FROM duplicate_matches WHERE borrower_id = ? ORDER BY similarity_score DESC", (borrower_id,)).fetchall())
         for dm in dups:
             dm["evidence"] = loads(dm.get("evidence_json"), {})
@@ -810,7 +810,15 @@ def get_reconciliation(borrower_id: str) -> dict[str, Any]:
         for tr in transfers:
             tr["source_txn"] = txns.get(tr["source_transaction_id"])
             tr["counter_txn"] = txns.get(tr["counter_transaction_id"]) if tr.get("counter_transaction_id") else None
-        return {"duplicate_matches": dups, "transfer_matches": transfers}
+        cf = compute_cashflow(txn_list, period_start=b.get("record_period_start") or None, period_end=b.get("record_period_end") or None)
+        excluded_amt = sum((to_dec(t.get("amount_decimal")) for t in txn_list if t.get("is_excluded_from_totals")), to_dec(0))
+        return {
+            "duplicate_matches": dups,
+            "transfer_matches": transfers,
+            "cashflow_totals": cf["totals"],
+            "reconciliation_status": cf["reconciliation"]["status"],
+            "excluded_amount": fmt_dec(excluded_amt),
+        }
 
 
 @protected_api.post("/api/duplicates/{match_id}/decide")
@@ -835,8 +843,8 @@ def decide_duplicate(match_id: str, payload: DuplicateDecision) -> dict[str, Any
             )
         else:
             conn.execute(
-                "UPDATE transactions SET duplicate_state = 'UNIQUE', is_excluded_from_totals = 0, updated_at = ? WHERE transaction_id = ?",
-                (now, dm["candidate_transaction_id"]),
+                "UPDATE transactions SET duplicate_state = 'UNIQUE', is_excluded_from_totals = 0, updated_at = ? WHERE transaction_id IN (?, ?)",
+                (now, dm["primary_transaction_id"], dm["candidate_transaction_id"]),
             )
         log_audit(
             conn, dm["borrower_id"], "DUPLICATE_DECISION", payload.decided_by,
@@ -844,7 +852,11 @@ def decide_duplicate(match_id: str, payload: DuplicateDecision) -> dict[str, Any
             source_ref=match_id,
         )
         analytics = refresh_cashflow_and_analytics(conn, dm["borrower_id"])
-        return {"match_id": match_id, "officer_decision": payload.officer_decision, "cashflow_totals": analytics["cashflow"]["totals"]}
+        return {
+            "match_id": match_id,
+            "officer_decision": payload.officer_decision,
+            "cashflow_totals": analytics["cashflow"]["totals"],
+        }
 
 
 @protected_api.post("/api/transfers/{transfer_id}/decide")
@@ -853,18 +865,28 @@ def decide_transfer(transfer_id: str, payload: TransferDecision) -> dict[str, An
         tr = row_to_dict(conn.execute("SELECT * FROM transfer_matches WHERE transfer_id = ?", (transfer_id,)).fetchone())
         if not tr:
             raise HTTPException(status_code=404, detail="Transfer match not found")
+        now = utc_now()
         conn.execute(
             "UPDATE transfer_matches SET officer_decision = ?, decision_note = ?, decided_by = ?, decided_at = ? WHERE transfer_id = ?",
-            (payload.officer_decision, payload.decision_note, payload.decided_by, utc_now(), transfer_id),
+            (payload.officer_decision, payload.decision_note, payload.decided_by, now, transfer_id),
         )
         if payload.officer_decision == "CONFIRMED_TRANSFER":
             conn.execute(
                 "UPDATE transactions SET category = 'FAMILY_OR_OWN_TRANSFER', review_status = 'CONFIRMED', updated_at = ? WHERE transaction_id = ?",
-                (utc_now(), tr["source_transaction_id"]),
+                (now, tr["source_transaction_id"]),
             )
-            refresh_cashflow_and_analytics(conn, tr["borrower_id"])
+        elif payload.officer_decision == "NOT_TRANSFER":
+            conn.execute(
+                "UPDATE transactions SET category = 'UNKNOWN', is_own_account_hint = 0, review_status = 'PENDING_REVIEW', updated_at = ? WHERE transaction_id = ? AND category = 'FAMILY_OR_OWN_TRANSFER'",
+                (now, tr["source_transaction_id"]),
+            )
+        analytics = refresh_cashflow_and_analytics(conn, tr["borrower_id"])
         log_audit(conn, tr["borrower_id"], "TRANSFER_DECISION", payload.decided_by, f"Transfer {transfer_id} marked {payload.officer_decision}.", source_ref=transfer_id)
-        return {"transfer_id": transfer_id, "officer_decision": payload.officer_decision}
+        return {
+            "transfer_id": transfer_id,
+            "officer_decision": payload.officer_decision,
+            "cashflow_totals": analytics["cashflow"]["totals"],
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -1240,3 +1262,19 @@ def get_settings() -> dict[str, Any]:
 
 # Register all authenticated API routes under global Bearer-token enforcement
 app.include_router(protected_api)
+
+# Unified production hosting: serve built React frontend (frontend/dist) if present
+_FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
+if _FRONTEND_DIST.exists():
+    _ASSETS_DIR = _FRONTEND_DIST / "assets"
+    if _ASSETS_DIR.exists():
+        app.mount("/assets", StaticFiles(directory=str(_ASSETS_DIR)), name="frontend-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str) -> FileResponse:
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API route not found")
+        candidate = _FRONTEND_DIST / full_path
+        if full_path and candidate.is_file():
+            return FileResponse(str(candidate))
+        return FileResponse(str(_FRONTEND_DIST / "index.html"))

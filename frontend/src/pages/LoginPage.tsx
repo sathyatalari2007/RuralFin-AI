@@ -37,7 +37,7 @@ export const LoginPage: React.FC = () => {
           </div>
           <div>
             <div className="text-sm font-semibold text-[#1B2430] leading-tight">
-              Cooperative Urban Bank — RuralFin Desk
+              Cooperative Urban Bank — Ruralfin AI
             </div>
             <div className="text-[11px] text-[#5B6472]">
               Borrower Financial Evidence &amp; Review Portal

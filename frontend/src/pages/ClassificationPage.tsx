@@ -76,8 +76,8 @@ export const ClassificationPage: React.FC = () => {
 
       <div className="card p-4 flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-          <input className="input pl-9" placeholder="Search ID, description, reference…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+          <input className="input pl-10" placeholder="Search ID, description, reference…" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <select className="input w-48" value={reviewFilter} onChange={(e) => setReviewFilter(e.target.value)}>
           <option value="">All Review States</option>

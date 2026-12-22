@@ -50,8 +50,8 @@ export const KnowledgePage: React.FC = () => {
       <div className="card p-5 space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex-1 min-w-[240px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-            <input className="input pl-9" placeholder="Test hybrid vector retrieval (e.g. 'deposits over 10000' or 'palu dabbulu')…" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && search()} />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+            <input className="input pl-10" placeholder="Test hybrid vector retrieval (e.g. 'deposits over 10000' or 'palu dabbulu')…" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && search()} />
           </div>
           <label className="flex items-center gap-1.5 text-xs text-slate-600">
             <input type="checkbox" checked={includeSuperseded} onChange={(e) => setIncludeSuperseded(e.target.checked)} />

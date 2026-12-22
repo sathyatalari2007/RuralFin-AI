@@ -55,9 +55,9 @@ export const BorrowersPage: React.FC = () => {
       {/* Filters */}
       <div className="card p-4 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
           <input
-            className="input pl-9"
+            className="input pl-10"
             placeholder="Search by Borrower ID, name, or village…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

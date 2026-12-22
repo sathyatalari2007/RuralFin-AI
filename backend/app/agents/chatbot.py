@@ -451,7 +451,7 @@ async def handle_chatbot_turn(
         )
 
     sys_prompt = (
-        "You are the Evidence Desk Assistant inside Cooperative Urban Bank's RuralFin Desk portal. "
+        "You are the Evidence Desk Assistant inside Cooperative Urban Bank's Ruralfin AI portal. "
         "STRICT RULES: "
         "1) NEVER calculate a credit score, predict default probability, decide repayment capacity, recommend a loan amount, or approve/reject an application. "
         "2) NEVER invent missing amounts, dates, or transaction purposes. "

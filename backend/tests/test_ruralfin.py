@@ -104,6 +104,16 @@ def test_confirm_duplicate_prevents_double_counting():
         assert Decimal(before["total_inflow"]) - Decimal(after["total_inflow"]) == Decimal("15100.00")
         assert after["excluded_dup_count"] >= 1
 
+        # Marking separate restores the excluded amount cleanly
+        res2 = client.post(
+            f"/api/duplicates/{exact['match_id']}/decide",
+            headers=headers,
+            json={"officer_decision": "SEPARATE_TRANSACTIONS", "decision_note": "Verified separate", "decided_by": "BNK_EMP_001"},
+        )
+        assert res2.status_code == 200
+        restored = res2.json()["cashflow_totals"]
+        assert Decimal(restored["total_inflow"]) == Decimal(before["total_inflow"])
+
 
 def test_credit_decision_guardrail_refuses():
     with TestClient(app) as client:
