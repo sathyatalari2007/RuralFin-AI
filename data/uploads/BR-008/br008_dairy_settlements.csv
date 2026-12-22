@@ -1,0 +1,8 @@
+﻿date,description,amount,direction,reference_id,account,counterparty,handwritten
+2026-01-08,Dodla Dairy milk payment,19500.00,INFLOW,DD01,,Dodla Dairy,
+2026-01-12,Cattle feed purchase,6200.00,OUTFLOW,CF01,,Feed Depot,
+2026-02-08,Dodla Dairy milk payment,20100.00,INFLOW,DD02,,Dodla Dairy,
+2026-03-08,Dodla Dairy milk payment,19800.00,INFLOW,DD03,,Dodla Dairy,
+2026-04-08,Dodla Dairy milk payment,20400.00,INFLOW,DD04,,Dodla Dairy,
+2026-05-08,Dodla Dairy milk payment,20900.00,INFLOW,DD05,,Dodla Dairy,
+2026-06-08,Dodla Dairy milk payment,20200.00,INFLOW,DD06,,Dodla Dairy,

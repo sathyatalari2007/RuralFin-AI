@@ -1,0 +1,18 @@
+# Core Web Framework
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.10.0
+python-multipart>=0.0.18
+python-dotenv>=1.0.1
+httpx>=0.28.0
+PyYAML>=6.0.2
+
+# File Parsing, OCR Preprocessing & Report Generation
+pypdf>=5.1.0
+python-docx>=1.1.2
+openpyxl>=3.1.5
+Pillow>=11.0.0
+reportlab>=4.2.5
+
+# Testing
+pytest>=8.3.0

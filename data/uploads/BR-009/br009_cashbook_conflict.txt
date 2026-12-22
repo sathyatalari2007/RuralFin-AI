@@ -1,0 +1,2 @@
+2026-02-10 | Patti sale cotton mandi | 42500.00 | INFLOW | REF:UPIREF9901
+2026-04-12 | Advance received from buyer | 15000.00 | INFLOW | REF:ADV0412

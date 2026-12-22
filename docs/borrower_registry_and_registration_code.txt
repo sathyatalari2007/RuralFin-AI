@@ -1,0 +1,775 @@
+================================================================================
+BORROWER REGISTRY & REGISTER BORROWER — COMPLETE FULL-STACK SOURCE (SINGLE FILE)
+Contains: Database Schema, Backend API (FastAPI), TypeScript Types, API Client,
+          Borrower Registry Dashboard, and Register Borrower Dashboard.
+Note: Zero dataset borrower names or specific borrower IDs are included.
+================================================================================
+
+
+================================================================================
+SECTION 1 — DATABASE SCHEMA (SQLite / PostgreSQL-compatible DDL)
+================================================================================
+
+CREATE TABLE IF NOT EXISTS borrowers (
+    borrower_id             TEXT PRIMARY KEY,
+    name                    TEXT NOT NULL,
+    contact_identifier      TEXT NOT NULL DEFAULT 'XXXX-0000',
+    village                 TEXT NOT NULL DEFAULT '',
+    district                TEXT NOT NULL DEFAULT '',
+    state                   TEXT NOT NULL DEFAULT 'Andhra Pradesh',
+    occupation              TEXT NOT NULL,
+    activity_type           TEXT NOT NULL,
+    agriculture_activity    TEXT NOT NULL DEFAULT '',
+    dairy_activity          TEXT NOT NULL DEFAULT '',
+    operating_period        TEXT NOT NULL DEFAULT '',
+    declared_activities     TEXT NOT NULL DEFAULT '[]',
+    record_period_start     TEXT NOT NULL DEFAULT '',
+    record_period_end       TEXT NOT NULL DEFAULT '',
+    declared_monthly_inflow TEXT,
+    officer_remarks         TEXT NOT NULL DEFAULT '',
+    case_status             TEXT NOT NULL DEFAULT 'NEW',
+    -- NEW | INTAKE | PROCESSING | REVIEW_REQUIRED | CONFIRMED | ARCHIVED
+    last_processing_status  TEXT NOT NULL DEFAULT 'PENDING',
+    confirmed_by            TEXT,
+    confirmed_at            TEXT,
+    is_synthetic            INTEGER NOT NULL DEFAULT 1 CHECK (is_synthetic = 1),
+    is_archived             INTEGER NOT NULL DEFAULT 0,
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+
+
+================================================================================
+SECTION 2 — BACKEND (FastAPI + Pydantic v2 + SQLite)
+================================================================================
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from app.auth import require_member
+from app.db.database import dumps, get_conn, loads, log_audit, rows_to_dicts, utc_now
+from app.guardrails.masker import mask_identifier
+
+protected_api = APIRouter(dependencies=[Depends(require_member)])
+
+
+# ---------------------------------------------------------------------------
+# Pydantic Validation Schemas
+# ---------------------------------------------------------------------------
+class BorrowerCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    contact_identifier: str = Field(default="XXXXXX0000", max_length=40)
+    village: str = Field(default="", max_length=120)
+    district: str = Field(default="", max_length=120)
+    state: str = Field(default="Andhra Pradesh", max_length=80)
+    occupation: str = Field(..., min_length=2, max_length=120)
+    activity_type: str = Field(..., min_length=2, max_length=120)
+    agriculture_activity: str = ""
+    dairy_activity: str = ""
+    operating_period: str = ""
+    declared_activities: list[str] = Field(default_factory=list)
+    record_period_start: str = ""
+    record_period_end: str = ""
+    declared_monthly_inflow: str | None = None
+    officer_remarks: str = ""
+
+
+class BorrowerUpdate(BaseModel):
+    name: str | None = None
+    contact_identifier: str | None = None
+    village: str | None = None
+    district: str | None = None
+    state: str | None = None
+    occupation: str | None = None
+    activity_type: str | None = None
+    agriculture_activity: str | None = None
+    dairy_activity: str | None = None
+    operating_period: str | None = None
+    declared_activities: list[str] | None = None
+    record_period_start: str | None = None
+    record_period_end: str | None = None
+    declared_monthly_inflow: str | None = None
+    officer_remarks: str | None = None
+    is_archived: int | None = None
+
+
+def _get_borrower_or_404(conn: Any, borrower_id: str) -> dict[str, Any]:
+    row = conn.execute(
+        "SELECT * FROM borrowers WHERE borrower_id = ?",
+        (borrower_id,),
+    ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Borrower '{borrower_id}' not found.")
+    record = dict(row)
+    record["declared_activities"] = loads(record.get("declared_activities"), [])
+    record["contact_identifier"] = mask_identifier(record.get("contact_identifier"))
+    return record
+
+
+# ---------------------------------------------------------------------------
+# GET /api/borrowers — Borrower Registry (Search, Filter, Archive Toggle)
+# ---------------------------------------------------------------------------
+@protected_api.get("/api/borrowers")
+def list_borrowers(
+    search: str | None = None,
+    occupation: str | None = None,
+    activity_type: str | None = None,
+    status: str | None = None,
+    include_archived: bool = False,
+) -> list[dict[str, Any]]:
+    with get_conn() as conn:
+        clauses = ["1=1"]
+        args: list[Any] = []
+        if not include_archived:
+            clauses.append("is_archived = 0")
+        if search:
+            clauses.append("(borrower_id LIKE ? OR name LIKE ? OR village LIKE ?)")
+            term = f"%{search}%"
+            args.extend([term, term, term])
+        if occupation:
+            clauses.append("occupation LIKE ?")
+            args.append(f"%{occupation}%")
+        if activity_type:
+            clauses.append("activity_type = ?")
+            args.append(activity_type)
+        if status:
+            clauses.append("case_status = ?")
+            args.append(status)
+
+        rows = rows_to_dicts(
+            conn.execute(
+                f"SELECT * FROM borrowers WHERE {' AND '.join(clauses)} ORDER BY borrower_id",
+                tuple(args),
+            ).fetchall()
+        )
+        results: list[dict[str, Any]] = []
+        for record in rows:
+            bid = record["borrower_id"]
+            record["declared_activities"] = loads(record.get("declared_activities"), [])
+            record["contact_identifier"] = mask_identifier(record.get("contact_identifier"))
+            record["document_count"] = conn.execute(
+                "SELECT COUNT(*) AS c FROM documents WHERE borrower_id = ?", (bid,)
+            ).fetchone()["c"]
+            record["transaction_count"] = conn.execute(
+                "SELECT COUNT(*) AS c FROM transactions WHERE borrower_id = ?", (bid,)
+            ).fetchone()["c"]
+            record["missing_evidence_count"] = conn.execute(
+                "SELECT COUNT(*) AS c FROM evidence_gaps WHERE borrower_id = ? AND review_status = 'OPEN'",
+                (bid,),
+            ).fetchone()["c"]
+            record["duplicate_review_count"] = conn.execute(
+                "SELECT COUNT(*) AS c FROM duplicate_matches WHERE borrower_id = ? AND officer_decision = 'PENDING'",
+                (bid,),
+            ).fetchone()["c"]
+            results.append(record)
+        return results
+
+
+# ---------------------------------------------------------------------------
+# POST /api/borrowers — Register New Fictional Borrower
+# ---------------------------------------------------------------------------
+@protected_api.post("/api/borrowers")
+def create_borrower(payload: BorrowerCreate) -> dict[str, Any]:
+    with get_conn() as conn:
+        # Auto-generate sequential readable ID
+        rows = conn.execute("SELECT borrower_id FROM borrowers").fetchall()
+        nums: list[int] = []
+        for r in rows:
+            if r["borrower_id"].startswith("BR-"):
+                try:
+                    nums.append(int(r["borrower_id"].split("-")[1]))
+                except ValueError:
+                    pass
+        next_num = max(nums, default=0) + 1
+        bid = f"BR-{next_num:03d}"
+        now = utc_now()
+
+        conn.execute(
+            """
+            INSERT INTO borrowers (
+                borrower_id, name, contact_identifier, village, district, state,
+                occupation, activity_type, agriculture_activity, dairy_activity,
+                operating_period, declared_activities, record_period_start, record_period_end,
+                declared_monthly_inflow, officer_remarks, case_status,
+                last_processing_status, is_synthetic, is_archived, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW', 'PENDING', 1, 0, ?, ?)
+            """,
+            (
+                bid,
+                payload.name.strip(),
+                mask_identifier(payload.contact_identifier),
+                payload.village,
+                payload.district,
+                payload.state,
+                payload.occupation,
+                payload.activity_type,
+                payload.agriculture_activity,
+                payload.dairy_activity,
+                payload.operating_period,
+                dumps(payload.declared_activities),
+                payload.record_period_start,
+                payload.record_period_end,
+                payload.declared_monthly_inflow,
+                payload.officer_remarks,
+                now,
+                now,
+            ),
+        )
+        log_audit(
+            conn,
+            bid,
+            "BORROWER_CREATED",
+            "OFFICER",
+            f"Registered borrower record {bid}.",
+            source_ref=bid,
+        )
+        return _get_borrower_or_404(conn, bid)
+
+
+# ---------------------------------------------------------------------------
+# PATCH /api/borrowers/{borrower_id} — Update / Archive / Restore Borrower
+# ---------------------------------------------------------------------------
+@protected_api.patch("/api/borrowers/{borrower_id}")
+def update_borrower(borrower_id: str, payload: BorrowerUpdate) -> dict[str, Any]:
+    with get_conn() as conn:
+        _get_borrower_or_404(conn, borrower_id)
+        data = payload.model_dump(exclude_unset=True)
+        if "declared_activities" in data:
+            data["declared_activities"] = dumps(data["declared_activities"])
+        if "contact_identifier" in data and data["contact_identifier"] is not None:
+            data["contact_identifier"] = mask_identifier(data["contact_identifier"])
+        if data:
+            data["updated_at"] = utc_now()
+            sets = ", ".join(f"{k} = ?" for k in data.keys())
+            conn.execute(
+                f"UPDATE borrowers SET {sets} WHERE borrower_id = ?",
+                (*data.values(), borrower_id),
+            )
+            log_audit(
+                conn,
+                borrower_id,
+                "BORROWER_UPDATED",
+                "OFFICER",
+                f"Updated borrower profile fields: {', '.join(data.keys())}",
+                source_ref=borrower_id,
+            )
+        return _get_borrower_or_404(conn, borrower_id)
+
+
+================================================================================
+SECTION 3 — FRONTEND TYPES & API CLIENT (TypeScript)
+================================================================================
+
+export interface Borrower {
+  borrower_id: string;
+  name: string;
+  contact_identifier: string;
+  village: string;
+  district: string;
+  state: string;
+  occupation: string;
+  activity_type: string;
+  agriculture_activity: string;
+  dairy_activity: string;
+  operating_period: string;
+  declared_activities: string[];
+  record_period_start: string;
+  record_period_end: string;
+  declared_monthly_inflow?: string | null;
+  officer_remarks: string;
+  case_status: string;
+  last_processing_status: string;
+  confirmed_by?: string | null;
+  confirmed_at?: string | null;
+  is_archived: number;
+  document_count?: number;
+  transaction_count?: number;
+  missing_evidence_count?: number;
+  duplicate_review_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+const BASE = "/api";
+const TOKEN_KEY = "ruralfin_session_token";
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = sessionStorage.getItem(TOKEN_KEY);
+  const res = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    let message = res.statusText || `HTTP ${res.status}`;
+    try {
+      const data = await res.json();
+      if (data?.detail) message = String(data.detail);
+    } catch {
+      const txt = await res.text().catch(() => "");
+      if (txt) message = txt;
+    }
+    throw new Error(message);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const borrowerApi = {
+  listBorrowers: (params?: {
+    search?: string;
+    activity_type?: string;
+    status?: string;
+    include_archived?: boolean;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.search) q.set("search", params.search);
+    if (params?.activity_type) q.set("activity_type", params.activity_type);
+    if (params?.status) q.set("status", params.status);
+    if (params?.include_archived) q.set("include_archived", "true");
+    return req<Borrower[]>(`/borrowers?${q.toString()}`);
+  },
+  createBorrower: (data: Record<string, unknown>) =>
+    req<Borrower>("/borrowers", { method: "POST", body: JSON.stringify(data) }),
+  updateBorrower: (id: string, data: Record<string, unknown>) =>
+    req<Borrower>(`/borrowers/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+};
+
+
+================================================================================
+SECTION 4 — FRONTEND: BORROWER REGISTRY DASHBOARD (React + TypeScript)
+================================================================================
+
+import React, { useEffect, useState } from "react";
+import { Archive, FolderOpen, Plus, Search } from "lucide-react";
+import { borrowerApi as api } from "../api/client";
+import { useApp } from "../context/AppContext";
+import type { Borrower } from "../types/domain";
+import { statusColorClass } from "../utils/format";
+
+export const BorrowersPage: React.FC = () => {
+  const {
+    setActivePage,
+    setSelectedBorrowerId,
+    selectedBorrowerId,
+    triggerRefresh,
+    refreshKey,
+    toast,
+  } = useApp();
+
+  const [list, setList] = useState<Borrower[]>([]);
+  const [search, setSearch] = useState("");
+  const [activityFilter, setActivityFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+
+  const load = () => {
+    api
+      .listBorrowers({
+        search: search || undefined,
+        activity_type: activityFilter || undefined,
+        status: statusFilter || undefined,
+        include_archived: showArchived,
+      })
+      .then(setList)
+      .catch((e) => toast(e.message, "error"));
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, activityFilter, statusFilter, showArchived, refreshKey]);
+
+  const activities = Array.from(new Set(list.map((b) => b.activity_type))).sort();
+
+  const toggleArchive = async (record: Borrower) => {
+    try {
+      await api.updateBorrower(record.borrower_id, {
+        is_archived: record.is_archived ? 0 : 1,
+      });
+      toast(`${record.borrower_id} ${record.is_archived ? "restored" : "archived"}.`, "info");
+      triggerRefresh();
+      load();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-[#1B2430]">Borrower Selection Portal</h1>
+          <p className="text-sm text-slate-500">
+            Strict borrower-level isolation — transactions and analyses never mix across cases.
+          </p>
+        </div>
+        <button onClick={() => setActivePage("register")} className="btn-primary">
+          <Plus className="w-4 h-4" /> Register New Fictional Borrower
+        </button>
+      </div>
+
+      {/* Filters */}
+      <div className="card p-4 flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <input
+            className="input pl-9"
+            placeholder="Search by Borrower ID, name, or village…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <select
+          className="input w-48"
+          value={activityFilter}
+          onChange={(e) => setActivityFilter(e.target.value)}
+        >
+          <option value="">All Activity Types</option>
+          {activities.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+        <select
+          className="input w-48"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+        >
+          <option value="">All Case Statuses</option>
+          <option value="NEW">NEW</option>
+          <option value="PROCESSING">PROCESSING</option>
+          <option value="REVIEW_REQUIRED">REVIEW_REQUIRED</option>
+          <option value="CONFIRMED">CONFIRMED</option>
+        </select>
+        <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={showArchived}
+            onChange={(e) => setShowArchived(e.target.checked)}
+          />
+          Show Archived
+        </label>
+      </div>
+
+      {/* Borrower Cards Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {list.map((record) => {
+          const isSelected = record.borrower_id === selectedBorrowerId;
+          return (
+            <div
+              key={record.borrower_id}
+              className={`card p-5 flex flex-col justify-between transition ${
+                isSelected ? "ring-2 ring-[#1E3A5F]/40 border-[#B6C5D8]" : "hover:border-slate-300"
+              }`}
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[#1E3A5F] bg-[#EEF2F7] px-2 py-0.5 rounded">
+                        {record.borrower_id}
+                      </span>
+                    </div>
+                    <h3 className="text-lg font-bold text-slate-900 mt-1.5">{record.name}</h3>
+                    <p className="text-xs text-slate-500">
+                      {record.occupation} · {record.activity_type}
+                    </p>
+                  </div>
+                  <span className={`badge ${statusColorClass(record.case_status)}`}>
+                    {record.case_status}
+                  </span>
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-lg bg-slate-50 p-2">
+                    <div className="text-slate-500">Documents</div>
+                    <div className="text-sm font-bold text-slate-900">
+                      {record.document_count ?? 0}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 p-2">
+                    <div className="text-slate-500">Transactions</div>
+                    <div className="text-sm font-bold text-slate-900">
+                      {record.transaction_count ?? 0}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#FAF6EE] p-2">
+                    <div className="text-[#7A5518]">Open Gaps</div>
+                    <div className="text-sm font-bold text-[#5E4111]">
+                      {record.missing_evidence_count ?? 0}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-[#FAF6EE] p-2">
+                    <div className="text-[#7A5518]">Dup Reviews</div>
+                    <div className="text-sm font-bold text-[#634412]">
+                      {record.duplicate_review_count ?? 0}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-3 text-xs text-slate-500 space-y-0.5">
+                  <div>
+                    <span className="font-medium text-slate-700">Period:</span>{" "}
+                    {record.record_period_start || "—"} to {record.record_period_end || "—"}
+                  </div>
+                  <div>
+                    <span className="font-medium text-slate-700">Masked ID:</span>{" "}
+                    {record.contact_identifier} · {record.district}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                <button
+                  onClick={() => {
+                    setSelectedBorrowerId(record.borrower_id);
+                    setActivePage("profile");
+                    toast(`Opened case workspace for ${record.borrower_id}`, "success");
+                  }}
+                  className="btn-primary flex-1"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" /> Open Case
+                </button>
+                <button
+                  onClick={() => toggleArchive(record)}
+                  title={record.is_archived ? "Restore" : "Archive fictional case"}
+                  className="btn-secondary px-2.5"
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+
+================================================================================
+SECTION 5 — FRONTEND: REGISTER BORROWER DASHBOARD (React + TypeScript)
+================================================================================
+
+import React, { useState } from "react";
+import { UserPlus } from "lucide-react";
+import { borrowerApi as api } from "../api/client";
+import { useApp } from "../context/AppContext";
+
+export const RegisterBorrowerPage: React.FC = () => {
+  const { setSelectedBorrowerId, setActivePage, triggerRefresh, toast } = useApp();
+  const [form, setForm] = useState({
+    name: "",
+    contact_identifier: "XXXXXX0000",
+    village: "",
+    district: "",
+    state: "Andhra Pradesh",
+    occupation: "",
+    activity_type: "Dairy & Farming",
+    agriculture_activity: "",
+    dairy_activity: "",
+    operating_period: "",
+    declared_activities: "",
+    record_period_start: "2026-01-01",
+    record_period_end: "2026-06-30",
+    declared_monthly_inflow: "",
+    officer_remarks: "",
+  });
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.name.trim() || !form.occupation.trim()) {
+      toast("Borrower name and occupation are required.", "warning");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const created = await api.createBorrower({
+        ...form,
+        declared_activities: form.declared_activities
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      });
+      toast(`Registered borrower record ${created.borrower_id}.`, "success");
+      setSelectedBorrowerId(created.borrower_id);
+      triggerRefresh();
+      setActivePage("upload");
+    } catch (err) {
+      toast(`Registration failed: ${(err as Error).message}`, "error");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="max-w-3xl space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold text-[#1B2430]">New Fictional Borrower Registration</h1>
+        <p className="text-sm text-slate-500">
+          Do NOT enter real Aadhaar, PAN, phone numbers, or bank account numbers. Use fictional masked identifiers only.
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit} className="card p-6 space-y-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="label">Borrower Name (Fictional) *</label>
+            <input
+              className="input"
+              required
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="Enter fictional full name"
+            />
+          </div>
+          <div>
+            <label className="label">Masked Contact Identifier</label>
+            <input
+              className="input"
+              value={form.contact_identifier}
+              onChange={(e) => setForm({ ...form, contact_identifier: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="label">Village (Fictional)</label>
+            <input
+              className="input"
+              value={form.village}
+              onChange={(e) => setForm({ ...form, village: e.target.value })}
+              placeholder="Enter village name"
+            />
+          </div>
+          <div>
+            <label className="label">District</label>
+            <input
+              className="input"
+              value={form.district}
+              onChange={(e) => setForm({ ...form, district: e.target.value })}
+              placeholder="Enter district name"
+            />
+          </div>
+          <div>
+            <label className="label">Occupation *</label>
+            <input
+              className="input"
+              required
+              value={form.occupation}
+              onChange={(e) => setForm({ ...form, occupation: e.target.value })}
+              placeholder="Enter primary occupation"
+            />
+          </div>
+          <div>
+            <label className="label">Activity Type *</label>
+            <select
+              className="input"
+              value={form.activity_type}
+              onChange={(e) => setForm({ ...form, activity_type: e.target.value })}
+            >
+              <option>Dairy &amp; Farming</option>
+              <option>Dairy</option>
+              <option>Agriculture</option>
+              <option>Retail</option>
+              <option>Vendor</option>
+              <option>Tailoring</option>
+              <option>Transport</option>
+              <option>Repair</option>
+              <option>Small Trader</option>
+            </select>
+          </div>
+          <div>
+            <label className="label">Agriculture Activity (optional)</label>
+            <input
+              className="input"
+              value={form.agriculture_activity}
+              onChange={(e) => setForm({ ...form, agriculture_activity: e.target.value })}
+              placeholder="Describe crop / acreage if applicable"
+            />
+          </div>
+          <div>
+            <label className="label">Dairy Activity (optional)</label>
+            <input
+              className="input"
+              value={form.dairy_activity}
+              onChange={(e) => setForm({ ...form, dairy_activity: e.target.value })}
+              placeholder="Describe livestock / dairy activity if applicable"
+            />
+          </div>
+          <div>
+            <label className="label">Record Period Start</label>
+            <input
+              className="input"
+              type="date"
+              value={form.record_period_start}
+              onChange={(e) => setForm({ ...form, record_period_start: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="label">Record Period End</label>
+            <input
+              className="input"
+              type="date"
+              value={form.record_period_end}
+              onChange={(e) => setForm({ ...form, record_period_end: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="label">Operating Period</label>
+            <input
+              className="input"
+              value={form.operating_period}
+              onChange={(e) => setForm({ ...form, operating_period: e.target.value })}
+              placeholder="e.g. 4 years"
+            />
+          </div>
+          <div>
+            <label className="label">Declared Monthly Inflow (Ref Only, INR)</label>
+            <input
+              className="input"
+              type="number"
+              step="0.01"
+              value={form.declared_monthly_inflow}
+              onChange={(e) => setForm({ ...form, declared_monthly_inflow: e.target.value })}
+              placeholder="Enter reference monthly amount"
+            />
+          </div>
+        </div>
+        <div>
+          <label className="label">Declared Financial Activities (comma separated)</label>
+          <input
+            className="input"
+            value={form.declared_activities}
+            onChange={(e) => setForm({ ...form, declared_activities: e.target.value })}
+            placeholder="Comma-separated list of declared activities"
+          />
+        </div>
+        <div>
+          <label className="label">Officer Remarks</label>
+          <textarea
+            className="input h-20"
+            value={form.officer_remarks}
+            onChange={(e) => setForm({ ...form, officer_remarks: e.target.value })}
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={() => setActivePage("borrowers")} className="btn-secondary">
+            Cancel
+          </button>
+          <button type="submit" disabled={submitting} className="btn-primary">
+            <UserPlus className="w-4 h-4" />{" "}
+            {submitting ? "Creating…" : "Create Borrower & Proceed to Upload"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};

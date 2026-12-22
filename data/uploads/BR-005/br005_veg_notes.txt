@@ -1,0 +1,5 @@
+2026-01-20 | Kooragayalu ammakam vegetable sales | 16400.00 | INFLOW | REF:VG01
+2026-01-22 | Wholesale purchase market yard | 9800.00 | OUTFLOW | REF:VGEX01
+2026-02-20 | Vegetable sales Rythu Bazaar | 17200.00 | INFLOW | REF:VG02
+2026-05-18 | Vegetable sales May cashbook | 18900.00 | INFLOW | REF:VG05
+2026-06-19 | Cash deposit no note unclear | 12000.00 | INFLOW | REF:VG06U

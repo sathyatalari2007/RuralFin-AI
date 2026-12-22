@@ -1,0 +1,6 @@
+2026-01-12 | Motor repair charges customer payment | 19200.00 | INFLOW | REF:RP01
+2026-02-14 | Spare parts inventory purchase | 6800.00 | OUTFLOW | REF:SP02
+2026-03-11 | Puncture repair and pump service | 20400.00 | INFLOW | REF:RP03
+2026-04-16 | Cash deposit unknown source | 25000.00 | INFLOW | REF:UK04
+2026-05-15 | Repair charges May receipts | 18900.00 | INFLOW | REF:RP05
+2026-06-12 | Brother transfer family support | 10000.00 | INFLOW | REF:FM06

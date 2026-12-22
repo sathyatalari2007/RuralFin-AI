@@ -1,0 +1,6 @@
+﻿date,description,amount,direction,reference_id,account,counterparty,handwritten
+2026-01-19,Kuli dabbulu agricultural labour wages,8500.00,INFLOW,LAB01,,,
+,Shop sales weekly market santha,6200.00,INFLOW,SNT02,,,
+2026-03-11,Govt subsidy welfare benefit,4500.00,INFLOW,DBT03,,,
+2026-04-18,Family transfer from sister,7000.00,INFLOW,FAM04,,,
+2026-05-21,Kuli dabbulu harvest labour,9800.00,INFLOW,LAB05,,,

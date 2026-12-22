@@ -1,0 +1,116 @@
+{
+  "version": "1.0.0",
+  "simulated": true,
+  "entries": [
+    {
+      "patterns": ["పాలు అమ్మిన డబ్బులు", "పాలు బిల్లు", "పాలు", "palu ammina dabbulu", "paalu ammina dabbulu", "palu dabbulu", "paalu bill", "milk society", "dairy payment", "milk sales", "milk collection", "amul dairy", "dodla dairy", "sangam dairy"],
+      "english": "Milk sales / dairy cooperative payment",
+      "category": "AGRICULTURE_OR_LIVELIHOOD_RECEIPT",
+      "direction": "INFLOW",
+      "seasonality_hint": "RECURRING_DAIRY",
+      "rule_id": "R-TEL-01",
+      "kb_doc_id": "KB-004@v1",
+      "confidence": 0.93
+    },
+    {
+      "patterns": ["పంట డబ్బులు", "ధాన్యం అమ్మకం", "వరి అమ్మకం", "మిర్చి అమ్మకం", "పత్తి", "panta dabbulu", "dhanyam ammakam", "vari ammakam", "mirchi sale", "chilli sale", "patti sale", "cotton mandi", "harvest sale", "crop sale", "mandi settlement", "paddy sale", "rice mill"],
+      "english": "Crop / harvest sale proceeds",
+      "category": "AGRICULTURE_OR_LIVELIHOOD_RECEIPT",
+      "direction": "INFLOW",
+      "seasonality_hint": "SEASONAL_CROP",
+      "rule_id": "R-TEL-02",
+      "kb_doc_id": "KB-004@v1",
+      "confidence": 0.92
+    },
+    {
+      "patterns": ["కూలి డబ్బులు", "kuli dabbulu", "coolie wages", "labour wages", "agricultural labour", "farm labour"],
+      "english": "Agricultural / labour wages received",
+      "category": "AGRICULTURE_OR_LIVELIHOOD_RECEIPT",
+      "direction": "INFLOW",
+      "seasonality_hint": "SEASONAL_LABOUR",
+      "rule_id": "R-CAT-03",
+      "kb_doc_id": "KB-001@v2",
+      "confidence": 0.84
+    },
+    {
+      "patterns": ["కిరాణా", "అమ్మకాలు", "దుకాణం", "షాప్", "కుట్టు", "బాడుగ", "kirana sales", "shop sales", "daily sales", "counter sale", "tailoring", "blouse stitching", "repair charges", "puncture repair", "auto fare", "trip fare", "transport freight", "vegetable sales", "kooragayalu ammakam", "customer payment", "invoice"],
+      "english": "Micro-enterprise / business sales receipt",
+      "category": "BUSINESS_REVENUE",
+      "direction": "INFLOW",
+      "seasonality_hint": "RECURRING_BUSINESS",
+      "rule_id": "R-CAT-02",
+      "kb_doc_id": "KB-001@v2",
+      "confidence": 0.90
+    },
+    {
+      "patterns": ["పండుగ అమ్మకాలు", "దీపావళి", "సంక్రాంతి", "festival sales", "sankranti", "diwali", "dasara", "market fair", "santha sales"],
+      "english": "Festival / local market sales receipt",
+      "category": "BUSINESS_REVENUE",
+      "direction": "INFLOW",
+      "seasonality_hint": "FESTIVAL_SEASON",
+      "rule_id": "R-CAT-02",
+      "kb_doc_id": "KB-001@v2",
+      "confidence": 0.88
+    },
+    {
+      "patterns": ["ఎరువులు కొన్నాను", "ఎరువులు", "విత్తనాలు", "పశువుల మేత", "పురుగుమందు", "డీజిల్", "అద్దె", "కరంట్ బిల్", "eravulu konnanu", "eruvulu", "vittanalu", "pashuvula meta", "cattle feed", "fertiliser", "fertilizer", "seeds purchase", "pesticide", "diesel", "fuel", "shop rent", "electricity", "stock purchase", "wholesale purchase", "inventory purchase", "tractor repair", "wages paid", "helper salary", "kirana stock", "cloth purchase", "spare parts"],
+      "english": "Operating / agricultural / business expense",
+      "category": "EXPENSE",
+      "direction": "OUTFLOW",
+      "seasonality_hint": null,
+      "rule_id": "R-TEL-03",
+      "kb_doc_id": "KB-004@v1",
+      "confidence": 0.92
+    },
+    {
+      "patterns": ["అమ్మ పంపింది", "నాన్న పంపారు", "అన్న పంపారు", "నా వేరే ఖాతా", "స్వంత ఖాతా", "amma pampindi", "nanna pamparu", "anna pampadu", "family support", "family transfer", "brother transfer", "relative transfer", "sister transfer", "self transfer", "own account", "own transfer", "intiki pampina", "internal transfer", "savings to current"],
+      "english": "Family support or own-account transfer",
+      "category": "FAMILY_OR_OWN_TRANSFER",
+      "direction": "INFLOW",
+      "seasonality_hint": null,
+      "rule_id": "R-TEL-04",
+      "kb_doc_id": "KB-004@v1",
+      "confidence": 0.94
+    },
+    {
+      "patterns": ["ప్రభుత్వ సబ్సిడీ", "సబ్సిడీ", "రైతు భరోసా", "rythu benefit", "rythu bharosa", "pm-kisan", "pm kisan", "govt subsidy", "government benefit", "dbt", "direct benefit", "crop insurance claim", "input subsidy", "pension credit", "welfare benefit"],
+      "english": "Government subsidy / direct benefit transfer",
+      "category": "SUBSIDY_OR_BENEFIT",
+      "direction": "INFLOW",
+      "seasonality_hint": null,
+      "rule_id": "R-TEL-05",
+      "kb_doc_id": "KB-004@v1",
+      "confidence": 0.95
+    },
+    {
+      "patterns": ["అప్పు తీసుకున్నాను", "అప్పు", "రుణం", "అడ్వాన్స్", "appu tisukunnanu", "appu", "shg loan", "coop loan", "cooperative loan", "loan disbursement", "mfi loan", "crop loan", "gold loan", "customer advance", "order advance", "hand loan", "advance received"],
+      "english": "Loan disbursement or refundable advance",
+      "category": "LOAN_OR_ADVANCE",
+      "direction": "INFLOW",
+      "seasonality_hint": null,
+      "rule_id": "R-TEL-05",
+      "kb_doc_id": "KB-004@v1",
+      "confidence": 0.92
+    },
+    {
+      "patterns": ["ట్రాక్టర్ అమ్మకం", "వాహనం అమ్మకం", "ఆవు అమ్మకం", "tractor ammakam", "tractor sale", "sold tractor", "sold old bike", "vehicle sale", "asset sale", "machinery sale", "equipment sale", "livestock herd sale", "sold buffalo", "sold sewing machine", "land sale", "plot sale"],
+      "english": "One-time capital / asset sale proceeds",
+      "category": "ASSET_SALE",
+      "direction": "INFLOW",
+      "seasonality_hint": "ONE_TIME_ASSET",
+      "rule_id": "R-TEL-05",
+      "kb_doc_id": "KB-004@v1",
+      "confidence": 0.95
+    },
+    {
+      "patterns": ["డబ్బులు వచ్చాయి", "రాక", "dabbulu vachayi", "cash received", "misc deposit", "cash deposit", "unclear", "unknown", "no note", "purpose missing", "handwritten unclear", "unlabelled"],
+      "english": "Unclear / unspecified receipt (purpose missing)",
+      "category": "UNKNOWN",
+      "direction": "INFLOW",
+      "seasonality_hint": null,
+      "rule_id": "R-TEL-06",
+      "kb_doc_id": "KB-004@v1",
+      "confidence": 0.25
+    }
+  ]
+}

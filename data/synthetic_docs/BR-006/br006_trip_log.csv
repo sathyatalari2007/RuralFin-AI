@@ -1,0 +1,8 @@
+﻿date,description,amount,direction,reference_id,account,counterparty,handwritten
+2026-01-25,Transport freight auto fare,31500.00,INFLOW,TR01,,Local Traders,
+2026-01-27,Diesel fuel expense,9200.00,OUTFLOW,DL01,,HP Fuel,
+2026-02-24,Transport freight trips,29800.00,INFLOW,TR02,,Local Traders,
+2026-03-26,Auto fare monthly receipts,33400.00,INFLOW,TR03,,Local Traders,
+2026-04-25,Transport freight April,30900.00,INFLOW,TR04,,Local Traders,
+2026-05-25,Diesel and repair charges paid,11500.00,OUTFLOW,DL05,,Service Garage,
+2026-06-25,Transport freight June,32800.00,INFLOW,TR06,,Local Traders,

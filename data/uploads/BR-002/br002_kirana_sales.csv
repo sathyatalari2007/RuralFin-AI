@@ -1,0 +1,12 @@
+﻿date,description,amount,direction,reference_id,account,counterparty,handwritten
+2026-01-15,Kirana sales Jan counter UPI,41200.00,INFLOW,UPIK01,,Retail Customers,
+2026-01-20,Wholesale stock purchase rice oil,28500.00,OUTFLOW,INV901,,Sri Balaji Traders,
+2026-02-14,Kirana sales Feb daily receipts,39800.00,INFLOW,UPIK02,,Retail Customers,
+2026-02-19,Shop rent payment,6000.00,OUTFLOW,RNT02,,Landlord,
+2026-03-16,Kirana sales March receipts,43600.00,INFLOW,UPIK03,,Retail Customers,
+2026-03-22,Wholesale inventory purchase,30100.00,OUTFLOW,INV903,,Sri Balaji Traders,
+2026-04-15,Shop sales April UPI summary,44100.00,INFLOW,UPIK04,,Retail Customers,
+2026-05-15,Kirana sales May counter,42900.00,INFLOW,UPIK05,,Retail Customers,
+2026-05-20,Electricity bill shop,2150.00,OUTFLOW,ELE05,,APSPDCL,
+2026-06-15,Kirana sales June counter,45000.00,INFLOW,UPIK06,,Retail Customers,
+2026-06-18,Wholesale inventory stock purchase,29400.00,OUTFLOW,INV906,,Sri Balaji Traders,
