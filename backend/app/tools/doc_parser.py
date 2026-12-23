@@ -9,14 +9,19 @@ for manual entry/verification.
 """
 from __future__ import annotations
 
+import base64
 import csv
 import io
+import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
+import httpx
+
+from app.config import GEMINI_API_KEY, GEMINI_MODEL, LLM_PROVIDER
 from app.guardrails.masker import mask_text
 from app.tools.multilingual_norm import (
     detect_language,
@@ -67,8 +72,23 @@ def preprocess_image(image_path: Path, out_dir: Path) -> dict[str, Any]:
         return {"width": None, "height": None, "preprocessed_path": None, "error": str(exc)}
 
 
+def find_tesseract_binary() -> str | None:
+    """Locate Tesseract binary from env, PATH, or standard Windows/Linux paths."""
+    candidates = [
+        os.getenv("TESSERACT_CMD", "").strip(),
+        shutil.which("tesseract") or "",
+        r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+        r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+        "/usr/bin/tesseract",
+    ]
+    for c in candidates:
+        if c and Path(c).is_file():
+            return c
+    return None
+
+
 def _run_tesseract(image_path: Path) -> tuple[str | None, str]:
-    tess_bin = shutil.which("tesseract")
+    tess_bin = find_tesseract_binary()
     if not tess_bin:
         return None, "tesseract_not_installed"
     try:
@@ -87,6 +107,62 @@ def _run_tesseract(image_path: Path) -> tuple[str | None, str]:
         return "", "tesseract_empty"
     except Exception as exc:
         return None, f"tesseract_error:{exc}"
+
+
+def _run_gemini_vision_ocr(image_path: Path, is_handwritten: bool) -> tuple[str | None, str]:
+    """Use Gemini multimodal Vision OCR for real handwritten/scanned images when configured."""
+    if not GEMINI_API_KEY or LLM_PROVIDER.lower() != "gemini":
+        return None, "gemini_vision_not_configured"
+    ext = image_path.suffix.lower()
+    mime = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+    }.get(ext, "image/png")
+    try:
+        b64 = base64.b64encode(image_path.read_bytes()).decode("ascii")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+        prompt = (
+            "Read this financial image (handwritten note, cashbook, passbook, or receipt). "
+            "Transcribe ONLY what is visibly written (English, Telugu script, or Romanised Telugu). "
+            "For each transaction line, output strictly: YYYY-MM-DD | description | amount | INFLOW or OUTFLOW | ref. "
+            "If date, amount, or purpose is missing or illegible, write '?' or 'unclear'—NEVER invent or guess values."
+        )
+        payload = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"inlineData": {"mimeType": mime, "data": b64}},
+                        {"text": prompt},
+                    ],
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0.05,
+                "maxOutputTokens": 800,
+                "thinkingConfig": {"thinkingLevel": "MINIMAL"},
+            },
+        }
+        resp = httpx.post(
+            url,
+            headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY},
+            json=payload,
+            timeout=25.0,
+        )
+        if resp.status_code == 200:
+            cands = resp.json().get("candidates", [])
+            if cands:
+                parts = cands[0].get("content", {}).get("parts", [])
+                txt = "".join(p.get("text", "") for p in parts if not p.get("thought", False)).strip()
+                txt = "\n".join(ln for ln in txt.splitlines() if not ln.strip().startswith("```")).strip()
+                if txt:
+                    tag = "handwritten" if is_handwritten else "printed"
+                    return txt, f"gemini_vision_ocr({GEMINI_MODEL},{tag})"
+        return None, f"gemini_vision_http_{resp.status_code}"
+    except Exception as exc:
+        return None, f"gemini_vision_error:{exc}"
 
 
 def _extract_embedded_text_sidecar(file_path: Path) -> str | None:
@@ -226,7 +302,7 @@ def parse_document_file(file_path: Path, filename: str, preprocess_dir: Path) ->
                         "confidence": ocr_confidence,
                     })
         else:
-            # Check synthetic image metadata (clearly labelled as embedded scan text)
+            # Check synthetic image metadata (for bundled synthetic test scans)
             meta_txt = _extract_embedded_text_sidecar(file_path)
             if meta_txt:
                 engine = "synthetic_scan_ocr_metadata"
@@ -243,12 +319,29 @@ def parse_document_file(file_path: Path, filename: str, preprocess_dir: Path) ->
                 if is_handwritten:
                     warnings.append("Handwritten image note detected: low confidence flagged for officer verification.")
             else:
-                engine = f"pillow_preprocess_only ({tess_status})"
-                ocr_confidence = 0.25
-                warnings.append(
-                    "Local Tesseract/PaddleOCR binary not installed. Image was preprocessed for manual review; "
-                    "no text was fabricated."
-                )
+                # Fall back to Gemini Vision OCR for real uploaded handwritten notes/scans
+                vis_text, vis_status = _run_gemini_vision_ocr(file_path, is_handwritten)
+                if vis_text:
+                    engine = vis_status
+                    ocr_confidence = 0.64 if is_handwritten else 0.82
+                    for l_idx, line in enumerate(vis_text.splitlines(), start=1):
+                        if line.strip():
+                            conf = 0.45 if any(w in line.lower() for w in ("unclear", "?", "illegible")) else ocr_confidence
+                            raw_lines.append({
+                                "page": 1,
+                                "line_ref": f"vision:l{l_idx}",
+                                "text": line.strip(),
+                                "confidence": conf,
+                            })
+                    if is_handwritten:
+                        warnings.append("Handwritten note extracted via Vision OCR — please verify values side by side.")
+                else:
+                    engine = f"pillow_preprocess_only ({tess_status}; {vis_status})"
+                    ocr_confidence = 0.25
+                    warnings.append(
+                        "Local Tesseract binary not installed and Vision OCR unavailable. Image was preprocessed for manual review; "
+                        "no text was fabricated."
+                    )
         page_meta.append({
             "page_number": 1,
             "preprocessed_path": pre.get("preprocessed_path"),

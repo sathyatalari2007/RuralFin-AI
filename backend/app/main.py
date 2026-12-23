@@ -73,6 +73,7 @@ from app.reports.generator import (
     generate_pdf_report,
 )
 from app.tools.arithmetic import compute_cashflow, compute_scenario_delta, compute_seasonality, fmt_dec, to_dec
+from app.tools.doc_parser import find_tesseract_binary
 from app.tools.multilingual_norm import normalise_description
 
 app = FastAPI(
@@ -1253,7 +1254,7 @@ def get_settings() -> dict[str, Any]:
         "max_upload_size_mb": MAX_UPLOAD_SIZE_MB,
         "allowed_extensions": sorted(ALLOWED_UPLOAD_EXTENSIONS),
         "llm": get_llm_status(),
-        "ocr_tesseract_available": bool(shutil.which("tesseract")),
+        "ocr_tesseract_available": bool(find_tesseract_binary()),
         "database_backend": "SQLite (PostgreSQL-compatible normalized schema)",
         "auth_enabled": True,
         "max_authorized_members": 8,
